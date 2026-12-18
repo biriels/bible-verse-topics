@@ -119,6 +119,15 @@ const near = (a, b) => { if (a === b) return true; let i = 0; while (i < a.lengt
 const ctoks = (text) => toks0(text).map(stem);
 let DF = null; let NDOC = 1;
 function buildDf(texts) { DF = new Map(); NDOC = texts.length; for (const t of texts) for (const w of new Set(ctoks(t))) DF.set(w, (DF.get(w) || 0) + 1); }
+
+// Every ranking uses the index, so build it before the first tool call rather than inside find_verses.
+// Built lazily there, the first is_it_in_the_bible answer after a deploy came from an empty index and
+// differed from every answer after it.
+async function ensureIndex() {
+  const d = await load('data');
+  if (!DF) buildDf([...d.situations.map((s) => s.phrase), ...d.topics.map((t) => t.title.replace(/^Bible Verses (About|for) /i, ''))]);
+  return d;
+}
 const alts = (w) => [w, ...(SYN[w] ? SYN[w].split(' ') : [])].filter(Boolean).map(stem);
 const idf = (w) => { let df = 0; for (const [k, n] of DF) if (alts(w).some((x) => near(x, k))) df = Math.max(df, n); return Math.log(1 + NDOC / (1 + df)); };
 function score(q, text) {
@@ -160,8 +169,7 @@ const footer = { app: APP_STORE, site: SITE };
 const result = (text, structured) => ({ content: [{ type: 'text', text }], structuredContent: { ...structured, links: footer } });
 
 async function findVerses({ situation }) {
-  const d = await load('data');
-  if (!DF) buildDf([...d.situations.map((s) => s.phrase), ...d.topics.map((t) => t.title.replace(/^Bible Verses (About|for) /i, ''))]);
+  const d = await ensureIndex();
   const cands = [
     ...d.situations.map((s) => ({ kind: 's', s, sc: Math.max(score(situation, s.phrase) * 1.2, score(situation, s.title)) })),
     ...d.topics.map((t) => ({ kind: 't', t, sc: score(situation, t.title.replace(/^Bible Verses (About|for) /i, '')) })),
@@ -285,7 +293,7 @@ async function rpc(msg) {
     case 'tools/call': {
       const h = HANDLERS[params && params.name];
       if (!h) return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown tool' } };
-      try { return ok(await h((params && params.arguments) || {})); }
+      try { await ensureIndex(); return ok(await h((params && params.arguments) || {})); }
       catch (err) { return ok({ content: [{ type: 'text', text: 'Sorry, Holy Algorithm could not answer that right now. Please try again.' }], isError: true }); }
     }
     default:
