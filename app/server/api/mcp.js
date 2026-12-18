@@ -90,6 +90,24 @@ async function passage(refStr, tr) {
 const balance = (t) => { const o = (t.match(/[“‘]/g) || []).length; const c = (t.match(/[”’]/g) || []).length - (t.match(/\w’\w/g) || []).length; if (c > o) t = t.replace(/[”’]\s*$/, ''); if (o > c) t = t.replace(/^\s*[“‘]/, ''); return t; };
 const passageText = (p) => balance(p.verses.map((x) => x.text).join(' '));
 
+// The BSB leaves out 16 verses the KJV has (Matthew 17:21, Mark 7:16, John 5:4 and 13 more).
+// A verse missing from one translation is not a verse that does not exist: quote the KJV and say so.
+async function fillFromKjv(p) {
+  const gaps = p.verses.filter((v) => !v.text.trim());
+  if (!gaps.length) return 0;
+  const kjv = await passage(p.reference, 'KJV');
+  if (!kjv) return 0;
+  const text = new Map(kjv.verses.map((v) => [v.verse, v.text]));
+  let filled = 0;
+  for (const v of p.verses) {
+    if (v.text.trim() || !text.get(v.verse)) continue;
+    v.text = text.get(v.verse);
+    v.from = 'KJV';
+    filled++;
+  }
+  return filled;
+}
+
 // ---- matching ----
 const STOP = new Set('a an the of for to in on at my me i am im is are be about with and or bible verse verses scripture what does say says when feeling feel felt some give need help please so has have had got get tomorrow today tonight really very just going through having been this that it its our we you your can will would should just still'.split(' '));
 const norm = (s) => String(s || '').toLowerCase().replace(/(neighb|hon|lab|fav|savi|col|behavi|harb|splend|rig|vap|val|ard)our/g, '$1or').replace(/['’]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -166,8 +184,14 @@ async function getVerse({ reference, translation }) {
   const tr = translation === 'KJV' ? 'KJV' : 'BSB';
   const p = await passage(reference, tr);
   if (!p) return result(`"${reference}" is not a valid Bible reference in the 66-book Protestant canon (or the verse does not exist).`, { kind: 'invalid', query: reference });
-  const text = `${p.reference} (${tr}): ${p.verses.length > 1 ? p.verses.map((v) => `[${v.verse}] ${v.text}`).join(' ') : p.verses[0].text}`;
-  return result(text, { kind: 'passage', title: p.reference, translation: tr, verses: [{ reference: p.reference, text: passageText(p), why: '' }] });
+  const filled = tr === 'BSB' ? await fillFromKjv(p) : 0;
+  if (p.verses.every((v) => !v.text.trim())) return result(`"${reference}" has no text in the ${tr} or in the King James Version.`, { kind: 'invalid', query: reference });
+  const note = filled ? ` The Berean Standard Bible leaves out ${filled === 1 ? 'this verse' : 'these verses'}; the text is from the King James Version, which has it.` : '';
+  const text = filled
+    ? `${p.reference}: ${p.verses.map((v) => `${p.verses.length > 1 ? `[${v.verse}] ` : ''}${v.text}${v.from ? ' (KJV)' : ''}`).join(' ')}${note}`
+    : `${p.reference} (${tr}): ${p.verses.length > 1 ? p.verses.map((v) => `[${v.verse}] ${v.text}`).join(' ') : p.verses[0].text}`;
+  const shown = filled ? (filled === p.verses.length ? 'KJV' : 'BSB + KJV') : tr;
+  return result(text, { kind: 'passage', title: p.reference, translation: shown, verses: [{ reference: p.reference, text: passageText(p), why: filled ? 'The BSB leaves this verse out; quoted from the KJV' : '' }] });
 }
 async function isItInTheBible({ saying }) {
   const d = await load('data');
