@@ -5,7 +5,7 @@
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "files": ["src", "data", "LICENSE", "DATA-LICENSE.md"],
-  "scripts": { "test": "node --test test/test.js" },
+  "scripts": { "test": "node --test test/test.js test/server.test.js" },
   "keywords": ["bible", "bible-verses", "scripture", "bible-reference", "verse-parser", "osis", "christian", "topics", "dataset"],
   "homepage": "https://holyalgorithm.app/data",
   "repository": { "type": "git", "url": "git+https://github.com/azyryaev-ux/bible-verse-topics.git" },
